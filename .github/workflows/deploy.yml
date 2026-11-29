@@ -1,71 +1,81 @@
 
-name: Deploy Angular 21 Portfolio to GitHub Pages
+name: Deploy Healthcare Claims API to Azure
 
 on:
   push:
     branches:
       - main
-
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: github-pages
+  group: azure-healthcare-claims-api
   cancel-in-progress: true
 
-jobs:
-  build-and-deploy:
-    runs-on: ubuntu-latest
+env:
+  DOTNET_VERSION: "10.0.x"
+  AZURE_WEBAPP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+  API_PROJECT: src/HealthcareClaims.API/HealthcareClaims.API.csproj
 
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+jobs:
+  build:
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
         with:
-          node-version: 22
-          cache: npm
+          dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Install dependencies
-        run: npm install
+      - name: Restore
+        run: dotnet restore HealthcareClaims.slnx
 
-      - name: Build Angular 21 application
-        run: npx ng build --configuration production --base-href /rohitrawal-portfolio/
+      - name: Build
+        run: dotnet build HealthcareClaims.slnx --configuration Release --no-restore
 
-      - name: Prepare GitHub Pages files
+      - name: Test
+        run: dotnet test HealthcareClaims.slnx --configuration Release --no-build --no-restore
+
+      - name: Publish API
+        run: dotnet publish "${{ env.API_PROJECT }}" --configuration Release --no-build --output "${{ runner.temp }}/published-api"
+
+      - name: Upload deployment artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: healthcare-claims-api
+          path: ${{ runner.temp }}/published-api
+          if-no-files-found: error
+
+  deploy:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    needs: build
+    environment:
+      name: azure-production
+
+    steps:
+      - name: Validate deployment configuration
+        shell: bash
         run: |
-          DEPLOY_DIR="dist/healthcare-claims-api/browser"
-
-          if [ ! -f "$DEPLOY_DIR/swagger/index.html" ]; then
-            DEPLOY_DIR="dist/healthcare-claims-api"
-          fi
-
-          if [ ! -f "$DEPLOY_DIR/index.html" ]; then
-            echo "Angular index.html was not found."
-            find dist -name index.html
+          if [ -z "${{ env.AZURE_WEBAPP_NAME }}" ]; then
+            echo "Set repository variable AZURE_WEBAPP_NAME to the Azure App Service name."
             exit 1
           fi
 
-          cp "$DEPLOY_DIR/index.html" "$DEPLOY_DIR/404.html"
-          echo "PAGES_DIR=$DEPLOY_DIR" >> "$GITHUB_ENV"
-
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload deployment artifact
-        uses: actions/upload-pages-artifact@v4
+      - name: Download deployment artifact
+        uses: actions/download-artifact@v4
         with:
-          path: ${{ env.PAGES_DIR }}
+          name: healthcare-claims-api
+          path: published-api
 
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Deploy to Azure App Service
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ env.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: published-api
