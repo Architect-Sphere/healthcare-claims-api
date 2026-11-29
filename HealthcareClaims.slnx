@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HealthcareClaims.API/HealthcareClaims.API.csproj" />
+    <Project Path="src/HealthcareClaims.Application/HealthcareClaims.Application.csproj" />
+    <Project Path="src/HealthcareClaims.Domain/HealthcareClaims.Domain.csproj" />
+    <Project Path="src/HealthcareClaims.Infrastructure/HealthcareClaims.Infrastructure.csproj" />
+    <Project Path="src/HealthcareClaims.Worker/HealthcareClaims.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HealthcareClaims.IntegrationTests/HealthcareClaims.IntegrationTests.csproj" />
+    <Project Path="tests/HealthcareClaims.UnitTests/HealthcareClaims.UnitTests.csproj" />
+  </Folder>
+</Solution>
