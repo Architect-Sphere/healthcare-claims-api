@@ -43,6 +43,28 @@ public class ClaimRepository : IClaimRepository
             cancellationToken);
     }
 
+    public async Task AddClaimWithOutboxAsync(
+        Claim claim,
+        OutboxMessage outboxMessage,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync(
+                cancellationToken);
+
+        await _context.Claims.AddAsync(
+            claim,
+            cancellationToken);
+
+        await _context.OutboxMessages.AddAsync(
+            outboxMessage,
+            cancellationToken);
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     public async Task SaveChangesAsync(
         CancellationToken cancellationToken)
     {

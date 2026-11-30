@@ -1,17 +1,26 @@
+using System.Text.Json;
 using HealthcareClaims.Application.DTOs;
+using HealthcareClaims.Application.DTOs.Events;
 using HealthcareClaims.Application.Interfaces;
 using HealthcareClaims.Domain.Entities;
 using HealthcareClaims.Domain.Enums;
+using Microsoft.Extensions.Caching.Distributed;
 
 namespace HealthcareClaims.Application.Services;
 
 public class ClaimService
 {
     private readonly IClaimRepository _repository;
+    private readonly IDistributedCache _cache;
 
-    public ClaimService(IClaimRepository repository)
+    private const string ClaimsCacheKey = "claims:all";
+
+    public ClaimService(
+        IClaimRepository repository,
+        IDistributedCache cache)
     {
         _repository = repository;
+        _cache = cache;
     }
 
     public async Task<ClaimResponse> CreateAsync(
@@ -30,10 +39,77 @@ public class ClaimService
             SubmittedAtUtc = DateTime.UtcNow
         };
 
-        await _repository.AddAsync(claim, cancellationToken);
+        var claimEvent = new ClaimEvent
+        {
+            EventId = Guid.NewGuid(),
+            ClaimId = claim.Id,
+            ClaimNumber = claim.ClaimNumber,
+            EventType = "ClaimSubmitted",
+            PerformedBy = claim.ProviderId,
+            OccurredAtUtc = DateTime.UtcNow
+        };
 
-        await _repository.SaveChangesAsync(cancellationToken);
+        var outboxMessage = new OutboxMessage
+        {
+            Id = claimEvent.EventId,
+            EventType = claimEvent.EventType,
+            Topic = "claims.submitted",
+            Payload = JsonSerializer.Serialize(claimEvent),
+            OccurredAtUtc = claimEvent.OccurredAtUtc
+        };
 
+        await _repository.AddClaimWithOutboxAsync(
+            claim,
+            outboxMessage,
+            cancellationToken);
+
+        await InvalidateCacheAsync(cancellationToken);
+
+        return MapToResponse(claim);
+    }
+
+    public async Task<List<ClaimResponse>> GetAllAsync(
+        CancellationToken cancellationToken)
+    {
+        var cachedData = await _cache.GetStringAsync(
+            ClaimsCacheKey,
+            cancellationToken);
+
+        if (cachedData != null)
+        {
+            return JsonSerializer.Deserialize<List<ClaimResponse>>(
+                cachedData) ?? new List<ClaimResponse>();
+        }
+
+        var claims = await _repository.GetAllAsync(cancellationToken);
+
+        var response = claims.Select(MapToResponse).ToList();
+
+        var options = new DistributedCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow =
+                TimeSpan.FromMinutes(5)
+        };
+
+        await _cache.SetStringAsync(
+            ClaimsCacheKey,
+            JsonSerializer.Serialize(response),
+            options,
+            cancellationToken);
+
+        return response;
+    }
+
+    public Task InvalidateCacheAsync(
+        CancellationToken cancellationToken)
+    {
+        return _cache.RemoveAsync(
+            ClaimsCacheKey,
+            cancellationToken);
+    }
+
+    private static ClaimResponse MapToResponse(Claim claim)
+    {
         return new ClaimResponse
         {
             Id = claim.Id,
@@ -44,22 +120,5 @@ public class ClaimService
             Status = claim.Status.ToString(),
             SubmittedAtUtc = claim.SubmittedAtUtc
         };
-    }
-
-    public async Task<List<ClaimResponse>> GetAllAsync(
-        CancellationToken cancellationToken)
-    {
-        var claims = await _repository.GetAllAsync(cancellationToken);
-
-        return claims.Select(claim => new ClaimResponse
-        {
-            Id = claim.Id,
-            ClaimNumber = claim.ClaimNumber,
-            MemberId = claim.MemberId,
-            ProviderId = claim.ProviderId,
-            ClaimAmount = claim.ClaimAmount,
-            Status = claim.Status.ToString(),
-            SubmittedAtUtc = claim.SubmittedAtUtc
-        }).ToList();
     }
 }

@@ -15,6 +15,11 @@ public interface IClaimRepository
         Claim claim,
         CancellationToken cancellationToken);
 
+    Task AddClaimWithOutboxAsync(
+        Claim claim,
+        OutboxMessage outboxMessage,
+        CancellationToken cancellationToken);
+
     Task SaveChangesAsync(
         CancellationToken cancellationToken);
 }

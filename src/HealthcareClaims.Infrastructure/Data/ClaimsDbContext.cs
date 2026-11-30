@@ -14,7 +14,9 @@ public class ClaimsDbContext : DbContext
     public DbSet<Claim> Claims => Set<Claim>();
 
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
-
+    public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+    public DbSet<ProcessedEvent> ProcessedEvents => Set<ProcessedEvent>();
     protected override void OnModelCreating(
         ModelBuilder modelBuilder)
     {
@@ -59,6 +61,60 @@ public class ClaimsDbContext : DbContext
 
             entity.Property(x => x.PerformedBy)
                 .HasMaxLength(100);
+        });
+        modelBuilder.Entity<AppUser>(entity =>
+{
+    entity.HasKey(x => x.Id);
+
+    entity.HasIndex(x => x.Username)
+        .IsUnique();
+
+    entity.HasIndex(x => x.Email)
+        .IsUnique();
+
+    entity.Property(x => x.Username)
+        .HasMaxLength(100)
+        .IsRequired();
+
+    entity.Property(x => x.Email)
+        .HasMaxLength(200)
+        .IsRequired();
+
+    entity.Property(x => x.PasswordHash)
+        .IsRequired();
+
+    entity.Property(x => x.Role)
+        .HasMaxLength(50)
+        .IsRequired();
+});
+        modelBuilder.Entity<OutboxMessage>(entity =>
+{
+    entity.HasKey(x => x.Id);
+
+    entity.Property(x => x.EventType)
+        .HasMaxLength(150)
+        .IsRequired();
+
+    entity.Property(x => x.Topic)
+        .HasMaxLength(150)
+        .IsRequired();
+
+    entity.Property(x => x.Payload)
+        .IsRequired();
+
+    entity.HasIndex(x => new
+    {
+        x.PublishedAtUtc,
+        x.OccurredAtUtc
+    });
+});
+        modelBuilder.Entity<ProcessedEvent>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.EventType)
+                .HasMaxLength(150)
+                .IsRequired();
         });
     }
 }
